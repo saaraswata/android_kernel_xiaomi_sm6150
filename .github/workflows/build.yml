@@ -1,0 +1,60 @@
+name: Build kernel
+
+on:
+  push:
+    branches: [ln8k-charging]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare environment
+        run: |
+          sudo apt update -y
+          sudo apt install -y bc cpio flex bison git python-is-python3 tar perl wget curl lz4 libssl-dev zip
+          mkdir clang && cd clang
+          curl -LO https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman
+          chmod +x antman && ./antman -S && ./antman --patch=glibc
+          cd ..
+          git clone --depth=1 -b main https://github.com/greenforce-project/gcc-arm64 gcc64
+          git clone --depth=1 -b main https://github.com/greenforce-project/gcc-arm gcc32
+          echo "BUILD_TIME=$(TZ=Asia/Kolkata date '+%d%m%Y-%H%M')" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$GITHUB_WORKSPACE/gcc64/bin:$GITHUB_WORKSPACE/gcc32/bin:$PATH"
+          export KBUILD_BUILD_USER=saaraswata KBUILD_BUILD_HOST=actions
+          ARGS="O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=$GITHUB_WORKSPACE/gcc64/bin/aarch64-elf- \
+            CROSS_COMPILE_ARM32=$GITHUB_WORKSPACE/gcc32/bin/arm-eabi-"
+          make $ARGS sweet_defconfig
+          make -j"$(nproc --all)" $ARGS 2>&1 | tee build.log
+          grep -E "^CONFIG_(CHARGER_LN8000|BQ2597X_CHARGE_PUMP|USB_PD_POLICY)=" out/.config
+          ls -la out/arch/arm64/boot/
+
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+
+      - name: Package AnyKernel3
+        run: |
+          git clone --depth=1 -b reforge https://github.com/MasMasBertelur/Anykernel3.git AnyKernel3
+          rm -f AnyKernel3/dtbo-90hz.img
+          cp out/arch/arm64/boot/{Image.gz,dtbo.img,dtb.img} AnyKernel3/
+          cp out/.config AnyKernel3/kernel.config
+
+      - name: Upload flashable zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: sweet-rom-ln8k-${{ env.BUILD_TIME }}
+          path: |
+            AnyKernel3/*
+            !AnyKernel3/.git

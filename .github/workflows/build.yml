@@ -18,7 +18,8 @@ jobs:
           sudo apt install -y bc cpio flex bison git python-is-python3 tar perl wget curl lz4 libssl-dev zip
           mkdir clang && cd clang
           curl -LO https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman
-          chmod +x antman && ./antman -S && ./antman --patch=glibc
+          chmod +x antman && ./antman -S
+          bin/clang --version || { ./antman --patch=glibc; bin/clang --version; }
           cd ..
           git clone --depth=1 -b main https://github.com/greenforce-project/gcc-arm64 gcc64
           git clone --depth=1 -b main https://github.com/greenforce-project/gcc-arm gcc32
